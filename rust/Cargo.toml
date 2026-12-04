@@ -1,0 +1,10 @@
+[package]
+name = "omni-dataset"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rust port of the OmniData dataset loaders (CSV/TSV/JSON), column inference and vertex mapping"
+
+[dependencies]
+serde_json = "1"
+thiserror = "2"
