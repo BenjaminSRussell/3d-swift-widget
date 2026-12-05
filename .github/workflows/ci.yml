@@ -43,7 +43,9 @@ jobs:
           ./compile_shaders.sh
 
       - name: Build (swift build, as before the Rust conversion)
-        run: swift build -v 2>&1 | tail -n 30
+        run: |
+          set -o pipefail
+          swift build 2>&1 | tail -n 30
 
       - name: Test (parity vs original Swift, end-to-end, ported tests)
         run: |

@@ -19,7 +19,7 @@ public final class TransferFunctionGenerator {
     
     public static func generateTexture(points: [ControlPoint], width: Int = 256) -> MTLTexture? {
         // Sorting and gradient sampling run in the Rust core.
-        let corePoints = points.map { ControlPoint(t: $0.t, r: $0.color.x, g: $0.color.y, b: $0.color.z, a: $0.color.w) }
+        let corePoints = points.map { OmniRustCore.ControlPoint(t: $0.t, r: $0.color.x, g: $0.color.y, b: $0.color.z, a: $0.color.w) }
         guard let pixels = gradientPixels(points: corePoints, width: UInt32(width)) else { return nil }
 
         // 4. Create Texture
