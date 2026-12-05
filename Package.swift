@@ -1,5 +1,11 @@
 // swift-tools-version: 5.9
+import Foundation
 import PackageDescription
+
+// Rust core (rust/omni-core): Tools/build_rust_core.sh builds libomni_core.a into
+// .build-rust/lib and generates the UniFFI Swift bindings used by OmniRustCore.
+let rustLibDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appendingPathComponent(".build-rust/lib").path
 
 let package = Package(
     name: "HDTE_Masterpiece",
@@ -17,6 +23,19 @@ let package = Package(
         .executable(name: "OmniversalApp", targets: ["OmniversalApp"]),
     ],
     targets: [
+        // MARK: - Rust core (UniFFI)
+        .target(
+            name: "omni_coreFFI", // generated C header + modulemap for the Rust static library
+            path: "Sources/omni_coreFFI",
+            publicHeadersPath: "include"
+        ),
+        .target(
+            name: "OmniRustCore", // generated UniFFI Swift bindings
+            dependencies: ["omni_coreFFI"],
+            path: "Sources/OmniRustCore",
+            linkerSettings: [.unsafeFlags(["-L", rustLibDir, "-lomni_core"])]
+        ),
+
         // MARK: - Core Engine
         .target(
             name: "OmniCoreTypes",
@@ -25,7 +44,7 @@ let package = Package(
         ),
         .target(
             name: "OmniCore",
-            dependencies: ["OmniCoreTypes"],
+            dependencies: ["OmniCoreTypes", "OmniRustCore"],
             path: "Sources/OmniCore",
             exclude: [
                 "Include", 
@@ -33,7 +52,14 @@ let package = Package(
                 "Resources", 
                 "Compute/Math", 
                 "Rendering/Primitives", 
-                "Simulation" 
+                "Simulation",
+                // Compiled once via #include in Meshlet.metal; standalone they duplicate symbols (xcodebuild/air-lld).
+                "Rendering/Shaders/Render/PBR.metal",
+                "Rendering/Shaders/Render/Iridescence.metal",
+                "Rendering/Shaders/Render/Refraction.metal",
+                // Byte-identical copies of ForceVisible.metal / SimpleTerrain.metal.
+                "Rendering/Shaders/ForceVisible 2.metal",
+                "Rendering/Shaders/SimpleTerrain 2.metal"
             ],
             resources: [
                 .process("Rendering/Shaders"),
@@ -42,7 +68,7 @@ let package = Package(
         ),
         .target(
             name: "OmniMath", // Mapped to Compute/Math
-            dependencies: ["OmniCore", "OmniCoreTypes"],
+            dependencies: ["OmniCore", "OmniCoreTypes", "OmniRustCore"],
             path: "Sources/OmniCore/Compute/Math",
             exclude: ["Kernels"], // Processed as resource
             resources: [
@@ -59,7 +85,7 @@ let package = Package(
         ),
         .target(
             name: "OmniStochastic", // Mapped to Simulation
-            dependencies: ["OmniCore"],
+            dependencies: ["OmniCore", "OmniRustCore"],
             path: "Sources/OmniCore/Simulation",
              resources: [
                 .process("Kernels")
@@ -89,7 +115,7 @@ let package = Package(
         // MARK: - Data Layer
         .target(
             name: "OmniData",
-            dependencies: ["OmniCore"],
+            dependencies: ["OmniCore", "OmniRustCore"],
             path: "Sources/OmniData"
         ),
         
@@ -149,6 +175,11 @@ let package = Package(
             name: "OmniDesignSystemTests",
             dependencies: ["OmniUI", "OmniCore"],
             path: "Tests/OmniUITests"
+        ),
+        .testTarget(
+            name: "OmniRustCoreTests", // old-Swift-vs-Rust parity + end-to-end
+            dependencies: ["OmniData", "OmniCore", "OmniMath", "OmniStochastic", "OmniRustCore"],
+            path: "Tests/OmniRustCoreTests"
         ),
         .testTarget(
             name: "OmniDataTests",

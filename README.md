@@ -137,3 +137,40 @@ background reading, not API docs. The code layout above is the source of truth.
 ## License
 
 See [LICENSE](LICENSE).
+
+## Rust core (UniFFI) — build & test
+
+All non-UI logic that can live in Rust does: dataset loading (CSV/TSV/JSON), vertex mapping,
+view/projection maths and grid-mesh generation live in [`rust/omni-core`](rust/omni-core) and are
+exposed to Swift with [UniFFI](https://mozilla.github.io/uniffi-rs/) (proc-macro / library mode).
+Swift keeps the SwiftUI/Metal/WidgetKit shells plus thin wrappers that keep the public API unchanged.
+
+```
+rust/omni-core             Rust library (staticlib + cdylib), #[uniffi::export] API
+rust/uniffi-bindgen        binary that generates the Swift bindings
+Tools/build_rust_core.sh   builds libomni_core.a + generates bindings (git-ignored outputs)
+Sources/omni_coreFFI       C target holding the generated header
+Sources/OmniRustCore       generated Swift bindings (omni_core.swift)
+Tests/OmniRustCoreTests    parity (original Swift kept in Legacy/ vs Rust) + end-to-end
+```
+
+```bash
+Tools/build_rust_core.sh        # once, and after any change under rust/
+swift build                     # or: xcodebuild build -scheme HDTE_Masterpiece-Package -destination 'platform=macOS'
+xcodebuild test -scheme HDTE_Masterpiece-Package -destination 'platform=macOS'
+cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo audit
+```
+
+CI (`.github/workflows/ci.yml`) runs the Rust checks on Linux and the full xcodebuild build + tests on
+`macos-latest`. Rust is built for the host architecture only (arm64 on GitHub's runners).
+
+### Template for other Swift repos
+1. Add a Cargo workspace (`rust/<core>` with `crate-type = ["staticlib","cdylib","lib"]`, `uniffi::setup_scaffolding!()`, `#[uniffi::export]` fns/records/enums/errors) and `rust/uniffi-bindgen` (`uniffi::uniffi_bindgen_main()`).
+2. Copy `Tools/build_rust_core.sh`; add a C target `<core>FFI` (generated header + stub `.c`) and a Swift target for the generated file, linking `-L .build-rust/lib -l<core>` via `unsafeFlags` (root packages only).
+3. Replace each Swift logic type with a thin wrapper over the generated functions; move the original code into the test target as `Legacy*` and add parity tests (identical inputs give identical outputs, including errors).
+4. Prefix Rust type names (`Core…`) so generated Swift does not clash with SwiftUI (`Table`, `Column`).
+
+### Conversion status / known differences
+Proven by parity tests in CI (original Swift kept in `Tests/OmniRustCoreTests/Legacy`): CSV/TSV/JSON loading incl. JSON number text cells (exact ints, `%.16g` doubles), vertex mapping, projection/unprojection, grid mesh, octree/frustum culling, entropy monitor, transfer-function gradient, 0-D persistence, Mapper graph. CI builds with `swift build`, `xcodebuild` (package scheme + `OmniversalApp`) and runs all tests on `macos-latest`.
+
+NOT verified / known differences: Swift `Float("0x1p3")` hex floats are not accepted by Rust; CSV grapheme-cluster edge cases (a combining mark glued to a delimiter); invalid JSON now throws `DatasetError.invalidJSON` instead of a Foundation `NSError`; `generateGrid` returns `nil` (instead of trapping) for 0 segments or >16-bit indices; entropy parity is within 1e-3 (simd `normalize` noise: the original returns ~1e-4 on straight paths, Rust returns exact 0). `RingBuffer`, `SpatialHash`, `SpatialGrid`, buffer/heap managers and all Metal shaders stay in Swift/MSL: they only own GPU resources/dispatch (platform-bound), no numerics.

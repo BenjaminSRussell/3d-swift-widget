@@ -6,45 +6,65 @@ on:
   pull_request:
     branches: [ main ]
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  build:
-    runs-on: macos-14
+  rust:
+    name: Rust (fmt, clippy, test, audit)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select Xcode
-        run: |
-          if [ -d /Applications/Xcode_15.4.app ]; then
-            sudo xcode-select -switch /Applications/Xcode_15.4.app
-          elif [ -d /Applications/Xcode.app ]; then
-            sudo xcode-select -switch /Applications/Xcode.app
-          fi
-          xcodebuild -version
-
-      - name: Cache SPM
-        uses: actions/cache@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          path: .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'Package.swift') }}
-          restore-keys: ${{ runner.os }}-spm-
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - uses: taiki-e/install-action@cargo-audit
+      - run: cargo audit
+
+  swift:
+    name: Swift (xcodebuild, parity + end-to-end)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: xcodebuild -version
+
+      - name: Build Rust core + generate UniFFI bindings
+        run: Tools/build_rust_core.sh
 
       - name: Compile Metal shaders
         run: |
           chmod +x compile_shaders.sh
           ./compile_shaders.sh
 
-      - name: SwiftLint
+      - name: Build (swift build, as before the Rust conversion)
         run: |
-          if command -v swiftlint >/dev/null 2>&1; then
-            swiftlint --strict || swiftlint lint --reporter github-actions-logging
-          else
-            brew install swiftlint
-            swiftlint lint --reporter github-actions-logging || true
-          fi
-        continue-on-error: true
+          set -o pipefail
+          swift build 2>&1 | tail -n 30
 
-      - name: Build
-        run: swift build -v
+      - name: Test (parity vs original Swift, end-to-end, ported tests)
+        run: |
+          set -o pipefail
+          swift test --parallel 2>&1 | tee test.log | tail -n 80
 
-      - name: Test
-        run: swift test -v --parallel
+      - name: xcodebuild build (widget/app targets)
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme HDTE_Masterpiece-Package -destination 'platform=macOS'             -derivedDataPath .build-xcode | tee build.log | tail -n 40
+      - name: xcodebuild build OmniversalApp
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme OmniversalApp -destination 'platform=macOS'             -derivedDataPath .build-xcode | tail -n 15
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xcodebuild-logs
+          path: |
+            build.log
+            test.log

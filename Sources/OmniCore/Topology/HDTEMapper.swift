@@ -1,5 +1,6 @@
 import Metal
 import Foundation
+import OmniRustCore
 
 // MARK: - Mapper Data Structures
 
@@ -45,68 +46,22 @@ public final class HDTEMapper {
                            overlap: Float, 
                            clustering: (([Int]) -> [[Int]])) -> MapperGraph {
         
-        let (minVal, maxVal) = lensValues.reduce((Float.infinity, -Float.infinity)) { (min($0.0, $1), max($0.1, $1)) }
-        let range = maxVal - minVal
-        let intervalSize = range / (Float(intervals) * (1.0 - overlap))
-        
-        var nodes: [MapperNode] = []
-        var nextNodeId = 0
-        
-        // 1. Cover & Cluster
-        // We generate intervals and cluster points within them.
-        // This acts as the "partial clustering" step.
-        
-        var intervalClusters: [Int: [Int]] = [:] // Map nodeID -> Interval Index (for debugging)
-        
-        // Simple uniform interval cover
-        let step = range / Float(intervals)
-        
-        for i in 0..<intervals {
-            // Define interval bounds with overlap
-            let center = minVal + step * (Float(i) + 0.5)
-            let halfWidth = (step * (1.0 + overlap)) / 2.0
-            let low = center - halfWidth
-            let high = center + halfWidth
-            
-            // Filter points in this interval
-            let indicesInInterval = (0..<pointCount).filter { 
-                let v = lensValues[$0]
-                return v >= low && v <= high 
-            }
-            
-            if indicesInInterval.isEmpty { continue }
-            
-            // Cluster the subset
-            let clusters = clustering(indicesInInterval)
-            
-            // Create nodes for each cluster
-            for cluster in clusters {
-                let node = MapperNode(id: nextNodeId, members: cluster, avgValue: center)
-                nodes.append(node)
-                nextNodeId += 1
-            }
+        // Cover, clustering orchestration and edge building run in the Rust core;
+        // the clustering strategy itself is supplied by the caller.
+        let g = withoutActuallyEscaping(clustering) { escaping in
+            mapperGraph(pointCount: UInt64(pointCount), lensValues: lensValues, intervals: UInt32(intervals), overlap: overlap,
+                        clusterer: ClosureClusterer(escaping))
         }
-        
-        // 2. Build Graph (Edges)
-        // Connect nodes if they share common data points (simplicial intersection)
-        
-        var edges: [MapperEdge] = []
-        
-        for i in 0..<nodes.count {
-            for j in (i+1)..<nodes.count {
-                let nodeA = nodes[i]
-                let nodeB = nodes[j]
-                
-                // Intersection check (naive O(N*M)) - optimize with Set if needed
-                let setA = Set(nodeA.members)
-                let common = nodeB.members.filter { setA.contains($0) }
-                
-                if !common.isEmpty {
-                    edges.append(MapperEdge(sourceId: nodeA.id, targetId: nodeB.id, weight: Float(common.count)))
-                }
-            }
-        }
-        
+        let nodes = g.nodes.map { MapperNode(id: Int($0.id), members: $0.members.map { Int($0) }, avgValue: $0.avgValue) }
+        let edges = g.edges.map { MapperEdge(sourceId: Int($0.sourceId), targetId: Int($0.targetId), weight: $0.weight) }
         return MapperGraph(nodes: nodes, edges: edges)
+    }
+}
+
+private final class ClosureClusterer: Clusterer, @unchecked Sendable {
+    let body: ([Int]) -> [[Int]]
+    init(_ body: @escaping ([Int]) -> [[Int]]) { self.body = body }
+    func cluster(indices: [UInt64]) -> [[UInt64]] {
+        body(indices.map { Int($0) }).map { $0.map { UInt64($0) } }
     }
 }
