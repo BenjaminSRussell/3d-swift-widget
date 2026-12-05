@@ -171,11 +171,6 @@ CI (`.github/workflows/ci.yml`) runs the Rust checks on Linux and the full xcode
 4. Prefix Rust type names (`Core…`) so generated Swift does not clash with SwiftUI (`Table`, `Column`).
 
 ### Conversion status / known differences
-Proven by parity tests in CI: CSV/TSV/JSON loading (corpus incl. CRLF, BOM, quotes, ragged, duplicate, NaN cells), vertex mapping, projection/unprojection (0.05 px tolerance), grid mesh.
+Proven by parity tests in CI (original Swift kept in `Tests/OmniRustCoreTests/Legacy`): CSV/TSV/JSON loading incl. JSON number text cells (exact ints, `%.16g` doubles), vertex mapping, projection/unprojection, grid mesh, octree/frustum culling, entropy monitor, transfer-function gradient, 0-D persistence, Mapper graph. CI builds with `swift build`, `xcodebuild` (package scheme + `OmniversalApp`) and runs all tests on `macos-latest`.
 
-NOT verified / known differences: JSON numbers needing exponent notation inside *text* columns print differently
-(Swift `NSNumber.stringValue` vs Rust decimal); Swift `Float("0x1p3")` hex floats are not accepted by Rust;
-grapheme-cluster edge cases in CSV (a combining mark glued to a delimiter); invalid JSON now throws
-`DatasetError.invalidJSON` instead of a Foundation `NSError`; `generateGrid` returns `nil` (instead of trapping)
-when `segments` is 0 or exceeds 16-bit indices. Metal shaders/kernels and the rest of the GPU engine stay in
-Swift/MSL (platform-bound); the remaining pure-Swift numerics (simulation, octree, ring buffer, …) are not yet ported.
+NOT verified / known differences: Swift `Float("0x1p3")` hex floats are not accepted by Rust; CSV grapheme-cluster edge cases (a combining mark glued to a delimiter); invalid JSON now throws `DatasetError.invalidJSON` instead of a Foundation `NSError`; `generateGrid` returns `nil` (instead of trapping) for 0 segments or >16-bit indices; entropy parity is within 1e-3 (simd `normalize` noise: the original returns ~1e-4 on straight paths, Rust returns exact 0). `RingBuffer`, `SpatialHash`, `SpatialGrid`, buffer/heap managers and all Metal shaders stay in Swift/MSL: they only own GPU resources/dispatch (platform-bound), no numerics.
