@@ -50,13 +50,14 @@ jobs:
           set -o pipefail
           swift test --parallel 2>&1 | tee test.log | tail -n 80
 
-      # xcodebuild's Metal linker rejects 14 duplicate symbols among the repo's existing
-      # shaders (pre-existing, unrelated to the Rust core), so this step is informational.
-      - name: xcodebuild build (informational; known pre-existing Metal duplicate symbols)
-        continue-on-error: true
+      - name: xcodebuild build (widget/app targets)
         run: |
           set -o pipefail
           xcodebuild build -scheme HDTE_Masterpiece-Package -destination 'platform=macOS'             -derivedDataPath .build-xcode | tee build.log | tail -n 40
+      - name: xcodebuild build OmniversalApp
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme OmniversalApp -destination 'platform=macOS'             -derivedDataPath .build-xcode | tail -n 15
 
       - uses: actions/upload-artifact@v4
         if: always()

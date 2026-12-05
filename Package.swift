@@ -52,7 +52,14 @@ let package = Package(
                 "Resources", 
                 "Compute/Math", 
                 "Rendering/Primitives", 
-                "Simulation" 
+                "Simulation",
+                // Compiled once via #include in Meshlet.metal; standalone they duplicate symbols (xcodebuild/air-lld).
+                "Rendering/Shaders/Render/PBR.metal",
+                "Rendering/Shaders/Render/Iridescence.metal",
+                "Rendering/Shaders/Render/Refraction.metal",
+                // Byte-identical copies of ForceVisible.metal / SimpleTerrain.metal.
+                "Rendering/Shaders/ForceVisible 2.metal",
+                "Rendering/Shaders/SimpleTerrain 2.metal"
             ],
             resources: [
                 .process("Rendering/Shaders"),
