@@ -104,6 +104,17 @@ pub struct CoreEntropyMonitor {
 
 const WINDOW: usize = 30;
 
+/// Overflow-safe length (scale by the largest component), matching simd's `length`
+/// so axis-aligned vectors normalise to exactly 1.
+fn length2(v: [f32; 2]) -> f32 {
+    let m = v[0].abs().max(v[1].abs());
+    if m == 0.0 {
+        return 0.0;
+    }
+    let (a, b) = (v[0] / m, v[1] / m);
+    m * (a * a + b * b).sqrt()
+}
+
 #[uniffi::export]
 impl CoreEntropyMonitor {
     #[uniffi::constructor]
@@ -131,13 +142,13 @@ impl CoreEntropyMonitor {
                 s.last[i][0] - s.last[i - 1][0],
                 s.last[i][1] - s.last[i - 1][1],
             ];
-            let d = (v1[0] * v1[0] + v1[1] * v1[1]).sqrt();
+            let d = length2(v1);
             if d > 0.001 && i > 1 {
                 let v0 = [
                     s.last[i - 1][0] - s.last[i - 2][0],
                     s.last[i - 1][1] - s.last[i - 2][1],
                 ];
-                let l0 = (v0[0] * v0[0] + v0[1] * v0[1]).sqrt();
+                let l0 = length2(v0);
                 let dot = (v1[0] / d) * (v0[0] / l0) + (v1[1] / d) * (v0[1] / l0);
                 // Swift: max(-1, min(1, dot)); NaN (zero-length v0) resolves to 1.
                 let lo = if dot < 1.0 { dot } else { 1.0 };

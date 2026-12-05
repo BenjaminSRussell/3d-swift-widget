@@ -246,18 +246,52 @@ pub fn load_csv(
     infer(&name, header, &records)
 }
 
+/// C `printf("%.16g")`.
+fn format_g16(f: f64) -> String {
+    if f == 0.0 {
+        return if f.is_sign_negative() {
+            "-0".into()
+        } else {
+            "0".into()
+        };
+    }
+    if !f.is_finite() {
+        return f.to_string();
+    }
+    // 16 significant digits: d.ddddddddddddddd e X
+    let sci = format!("{:.15e}", f);
+    let (mant, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let x: i32 = exp.parse().unwrap_or(0);
+    let trim = |s: &str| -> String {
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    if !(-4..16).contains(&x) {
+        let sign = if x < 0 { '-' } else { '+' };
+        format!("{}e{}{:02}", trim(mant), sign, x.abs())
+    } else {
+        let decimals = (15 - x).max(0) as usize;
+        trim(&format!("{:.*}", decimals, f))
+    }
+}
+
 fn json_cell(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),
         Some(Value::Bool(b)) => b.to_string(),
         Some(Value::Number(n)) => {
-            // Mirror NSNumber.stringValue for the common cases: integral values print
-            // without a fraction ("430", not "430.0").
-            match n.as_f64() {
-                Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", f as i64),
-                Some(f) => format!("{f}"),
-                None => n.to_string(),
+            // Mirror Foundation's NSNumber.stringValue (verified by parity tests on macOS CI):
+            // integer tokens print exactly; doubles print like C's "%.16g".
+            if let Some(i) = n.as_i64() {
+                i.to_string()
+            } else if let Some(u) = n.as_u64() {
+                u.to_string()
+            } else {
+                n.as_f64().map_or_else(|| n.to_string(), format_g16)
             }
         }
         Some(other) => other.to_string(),
@@ -437,6 +471,27 @@ mod tests {
                 ext: "parquet".into()
             })
         );
+    }
+
+    #[test]
+    fn g16_formatting() {
+        for (f, want) in [
+            (0.30000000000000004, "0.3"),
+            (1e16, "1e+16"),
+            (1e15, "1000000000000000"),
+            (1e-5, "1e-05"),
+            (1.5e300, "1.5e+300"),
+            (-0.0, "-0"),
+            (430.0, "430"),
+            (512.5, "512.5"),
+            (0.1, "0.1"),
+            (1e21, "1e+21"),
+            (2.5e-3, "0.0025"),
+            (123456789.0, "123456789"),
+            (6.25159, "6.25159"),
+        ] {
+            assert_eq!(format_g16(f), want, "{f}");
+        }
     }
 
     #[test]
