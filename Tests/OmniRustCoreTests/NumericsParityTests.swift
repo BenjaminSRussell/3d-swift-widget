@@ -62,7 +62,8 @@ final class NumericsParityTests: XCTestCase {
             let l = LegacyEntropyMonitor(), n = EntropyMonitor()
             for p in path {
                 l.update(position: p); n.update(position: p)
-                XCTAssertEqual(l.normalizedEntropy, n.normalizedEntropy, accuracy: 1e-4, "scenario \(i)")
+                // simd normalize is approximate: acos near 1 amplifies ~1e-7 rounding to ~1e-4 (score range 0...1).
+                XCTAssertEqual(l.normalizedEntropy, n.normalizedEntropy, accuracy: 1e-3, "scenario \(i)")
             }
         }
     }
