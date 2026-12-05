@@ -48,7 +48,7 @@ jobs:
       - name: Test (parity vs original Swift, end-to-end, ported tests)
         run: |
           set -o pipefail
-          swift test --parallel 2>&1 | tee test.log | grep -E "Test Suite|error:|Executed" | tail -n 80
+          swift test --parallel 2>&1 | tee test.log | tail -n 80
 
       # xcodebuild's Metal linker rejects 14 duplicate symbols among the repo's existing
       # shaders (pre-existing, unrelated to the Rust core), so this step is informational.
