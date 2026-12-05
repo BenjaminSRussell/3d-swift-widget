@@ -5,5 +5,6 @@
 pub mod dataset;
 pub mod geometry;
 pub mod mapping;
+pub mod numerics;
 
 uniffi::setup_scaffolding!();
