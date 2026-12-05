@@ -68,7 +68,7 @@ let package = Package(
         ),
         .target(
             name: "OmniMath", // Mapped to Compute/Math
-            dependencies: ["OmniCore", "OmniCoreTypes"],
+            dependencies: ["OmniCore", "OmniCoreTypes", "OmniRustCore"],
             path: "Sources/OmniCore/Compute/Math",
             exclude: ["Kernels"], // Processed as resource
             resources: [
@@ -85,7 +85,7 @@ let package = Package(
         ),
         .target(
             name: "OmniStochastic", // Mapped to Simulation
-            dependencies: ["OmniCore"],
+            dependencies: ["OmniCore", "OmniRustCore"],
             path: "Sources/OmniCore/Simulation",
              resources: [
                 .process("Kernels")
@@ -178,7 +178,7 @@ let package = Package(
         ),
         .testTarget(
             name: "OmniRustCoreTests", // old-Swift-vs-Rust parity + end-to-end
-            dependencies: ["OmniData", "OmniCore", "OmniRustCore"],
+            dependencies: ["OmniData", "OmniCore", "OmniMath", "OmniStochastic", "OmniRustCore"],
             path: "Tests/OmniRustCoreTests"
         ),
         .testTarget(

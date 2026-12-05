@@ -3,6 +3,8 @@ import simd
 import OmniRustCore
 @testable import OmniData
 @testable import OmniCore
+@testable import OmniMath
+@testable import OmniStochastic
 
 /// Parity for the numerics ported in the second pass: octree/frustum, entropy, transfer
 /// function, 0-D persistence, Mapper. Legacy* = original Swift, run side by side.
