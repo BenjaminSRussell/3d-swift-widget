@@ -1,4 +1,5 @@
 import Metal
+import OmniRustCore
 import simd
 
 /// HDTEPersistentHomology: Calculates persistent homology on the GPU.
@@ -97,59 +98,12 @@ public final class HDTEPersistentHomology {
         let edges = edgeBuffer.contents().bindMemory(to: SIMD2<Int32>.self, capacity: edgeCount)
         let weights = distanceMatrix.contents().bindMemory(to: Float.self, capacity: pointCount * pointCount)
         
-        // 1. Collect and Sort Edges
-        var edgeList: [(u: Int, v: Int, weight: Float)] = []
-        edgeList.reserveCapacity(edgeCount)
-        
-        for i in 0..<edgeCount {
-            let u = Int(edges[i].x)
-            let v = Int(edges[i].y)
-            let w = weights[v * pointCount + u]
-            edgeList.append((u, v, w))
-        }
-        
-        // Ascending order for filtration
-        edgeList.sort { $0.weight < $1.weight }
-        
-        // 2. Union-Find
-        var parent = Array(0..<pointCount)
-        func find(_ i: Int) -> Int {
-            if parent[i] == i { return i }
-            parent[i] = find(parent[i]) // Path compression
-            return parent[i]
-        }
-        
-        func union(_ i: Int, _ j: Int) -> Bool {
-            let rootI = find(i)
-            let rootJ = find(j)
-            if rootI != rootJ {
-                parent[rootI] = rootJ
-                return true
-            }
-            return false
-        }
-        
-        // 3. Compute Persistence
-        var persistencePairs: [(Float, Float)] = []
-        
-        for edge in edgeList {
-            let rootU = find(edge.u)
-            let rootV = find(edge.v)
-            
-            if rootU != rootV {
-                persistencePairs.append((0.0, edge.weight))
-                let _ = union(edge.u, edge.v)
-            }
-        }
-        
-        let remainingRoots = Set(parent.map { find($0) })
-        for _ in remainingRoots {
-             persistencePairs.append((0.0, Float.infinity))
-        }
-        
-        // Flatten the disjoint set to get canonical component IDs for every point
-        let finalMap = (0..<pointCount).map { find($0) }
-        
+        // Union-find / filtration runs in the Rust core.
+        let flatEdges = (0..<edgeCount).flatMap { [edges[$0].x, edges[$0].y] }
+        let w = Array(UnsafeBufferPointer(start: weights, count: pointCount * pointCount))
+        guard let r = persistence0d(edges: flatEdges, weights: w, pointCount: UInt64(pointCount)) else { return nil }
+        let persistencePairs = stride(from: 0, to: r.pairs.count, by: 2).map { (r.pairs[$0], r.pairs[$0 + 1]) }
+        let finalMap = r.componentMap.map { Int($0) }
         return (persistencePairs, finalMap)
     }
 }

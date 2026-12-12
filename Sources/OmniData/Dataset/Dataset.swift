@@ -1,4 +1,5 @@
 import Foundation
+import OmniRustCore
 
 /// A column of tabular data. Numeric columns are stored as `Float` so they can be
 /// uploaded to the GPU without conversion; anything else is kept as text.
@@ -58,21 +59,16 @@ public struct TabularDataset: Dataset, Equatable {
 
     public func column(named: String) -> DatasetColumn? { columns[named] }
 
-    /// Builds columns from string cells, typing a column as numeric when every
-    /// non-empty cell parses as a number. Empty numeric cells become `.nan`.
-    static func infer(name: String, header: [String], rows: [[String]]) throws -> TabularDataset {
+    /// Builds the store from the Rust core's table (all parsing/typing happens in Rust).
+    init(core t: CoreTable) throws {
         var columns: [String: DatasetColumn] = [:]
-        for (i, col) in header.enumerated() {
-            let cells = rows.map { i < $0.count ? $0[i].trimmingCharacters(in: .whitespaces) : "" }
-            let parsed = cells.map { $0.isEmpty ? Float.nan : Float($0) }
-            let hasValue = cells.contains { !$0.isEmpty }
-            if hasValue, parsed.allSatisfy({ $0 != nil }) {
-                columns[col] = .numeric(parsed.map { $0! })
-            } else {
-                columns[col] = .text(cells)
+        for (name, col) in zip(t.columnNames, t.columns) {
+            switch col {
+            case .numeric(let values): columns[name] = .numeric(values)
+            case .text(let values): columns[name] = .text(values)
             }
         }
-        return try TabularDataset(name: name, columnNames: header, columns: columns)
+        try self.init(name: t.name, columnNames: t.columnNames, columns: columns)
     }
 }
 
@@ -82,6 +78,7 @@ public enum DatasetError: Error, Equatable, CustomStringConvertible {
     case rowWidth(row: Int, expected: Int, found: Int)
     case unterminatedQuote(row: Int)
     case unsupportedJSON(String)
+    case invalidJSON(String)
     case raggedColumns
     case missingColumn(String)
     case nonNumericColumn(String)
@@ -94,10 +91,33 @@ public enum DatasetError: Error, Equatable, CustomStringConvertible {
         case .rowWidth(let r, let e, let f): return "Row \(r) has \(f) fields, expected \(e)"
         case .unterminatedQuote(let r): return "Unterminated quoted field starting on row \(r)"
         case .unsupportedJSON(let why): return "Unsupported JSON layout: \(why)"
+        case .invalidJSON(let m): return "Invalid JSON: \(m)"
         case .raggedColumns: return "Columns have different lengths"
         case .missingColumn(let c): return "Column '\(c)' not found"
         case .nonNumericColumn(let c): return "Column '\(c)' is not numeric"
         case .unsupportedFormat(let ext): return "No loader for '.\(ext)' files"
         }
     }
+}
+
+extension DatasetError {
+    init(_ core: CoreDatasetError) {
+        switch core {
+        case .Empty: self = .empty
+        case .DuplicateColumn(let c): self = .duplicateColumn(c)
+        case .RowWidth(let r, let e, let f): self = .rowWidth(row: Int(r), expected: Int(e), found: Int(f))
+        case .UnterminatedQuote(let r): self = .unterminatedQuote(row: Int(r))
+        case .UnsupportedJson(let w): self = .unsupportedJSON(w)
+        case .InvalidJson(let m): self = .invalidJSON(m)
+        case .RaggedColumns: self = .raggedColumns
+        case .MissingColumn(let c): self = .missingColumn(c)
+        case .NonNumericColumn(let c): self = .nonNumericColumn(c)
+        case .UnsupportedFormat(let e): self = .unsupportedFormat(e)
+        }
+    }
+}
+
+/// Runs a Rust-core call and translates its error into `DatasetError`.
+func withCore<T>(_ body: () throws -> T) throws -> T {
+    do { return try body() } catch let e as CoreDatasetError { throw DatasetError(e) }
 }

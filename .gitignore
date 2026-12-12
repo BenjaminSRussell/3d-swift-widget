@@ -2,3 +2,8 @@
 .DS_Store
 .swiftpm/
 xcuserdata/
+target/
+.build-rust/
+Sources/OmniRustCore/omni_core.swift
+Sources/omni_coreFFI/include/omni_coreFFI.h
+Sources/omni_coreFFI/include/module.modulemap
